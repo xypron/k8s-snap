@@ -60,9 +60,48 @@ parts:
       - tcl
       - python3-pip
 
+  # The LIEF wheel for riscv64 on PyPI requires glibc 2.38, but the build
+  # environment has glibc 2.35. Build LIEF from source on riscv64. It is only
+  # used to patch the ELF files of other parts and is not part of the snap.
+  lief:
+    after: [build-deps]
+    plugin: nil
+    build-packages:
+      - to riscv64:
+        - python3-dev
+    override-pull: |-
+      case "$CRAFT_ARCH_TRIPLET_BUILD_FOR" in
+        riscv64-linux-gnu) ;;
+        *) exit 0 ;;
+      esac
+      # LIEF 1.0.0
+      git init "$CRAFT_PART_SRC"
+      cd "$CRAFT_PART_SRC"
+      git fetch --depth 1 https://github.com/lief-project/LIEF \
+        d05b3499b6934137e917c009a4df0a9dc8cb11c5
+      git checkout FETCH_HEAD
+    override-build: |-
+      case "$CRAFT_ARCH_TRIPLET_BUILD_FOR" in
+        riscv64-linux-gnu) ;;
+        *) exit 0 ;;
+      esac
+      pip3 install --require-hashes \
+        -r $CRAFT_PROJECT_DIR/build-scripts/hack/requirements-pip.txt
+      pip3 install --require-hashes \
+        -r $CRAFT_PROJECT_DIR/build-scripts/hack/requirements-lief-build.txt
+      # Do not build in /tmp. Use the build directory of the part.
+      export TMPDIR="$CRAFT_PART_BUILD/tmp"
+      mkdir -p "$TMPDIR"
+      cd "$CRAFT_PART_SRC/api/python"
+      pip3 wheel . --no-deps --no-build-isolation -w "$CRAFT_PART_BUILD/wheel"
+      pip3 install --no-deps --no-index --target "$CRAFT_PART_INSTALL/lief-python" \
+        "$CRAFT_PART_BUILD"/wheel/lief-*.whl
+    prime:
+      - -lief-python
+
   etcd:
     plugin: nil
-    after: [build-deps]
+    after: [build-deps, lief]
     source: build-scripts/components/etcd
     build-environment:
     - BASE: core22  # Note: This field must match the base field above.
@@ -71,12 +110,12 @@ parts:
     build-attributes: [enable-patchelf]
     override-prime: |-
       case "$CRAFT_ARCH_TRIPLET_BUILD_FOR" in
-        x86_64-linux-gnu|aarch64-linux-gnu)
+        x86_64-linux-gnu|aarch64-linux-gnu|riscv64-linux-gnu)
           $CRAFT_PROJECT_DIR/build-scripts/hack/patch-elf-with-lief.sh \
             $BASE $BIN $CRAFT_ARCH_TRIPLET_BUILD_FOR
           ;;
         *)
-          # Only amd64/arm64 can use the LIEF-patcher python script above.
+          # Only amd64/arm64/riscv64 can use the LIEF-patcher python script above.
           # Fallback intentionally to snapcraft's patchelf on other architectures.
           echo "==> Applying Snap-native patchelf"
           craftctl default
@@ -156,7 +195,7 @@ parts:
       - -bin/iptables-xml
 
   containerd:
-    after: [runc]
+    after: [runc, lief]
     plugin: nil
     source: build-scripts/components/containerd
     override-build: $CRAFT_PROJECT_DIR/build-scripts/build-component.sh containerd
@@ -165,14 +204,14 @@ parts:
     build-attributes: [enable-patchelf]
     override-prime: |-
       case "$CRAFT_ARCH_TRIPLET_BUILD_FOR" in
-        x86_64-linux-gnu|aarch64-linux-gnu)
+        x86_64-linux-gnu|aarch64-linux-gnu|riscv64-linux-gnu)
           for BIN in containerd ctr containerd-shim-runc-v2; do
             $CRAFT_PROJECT_DIR/build-scripts/hack/patch-elf-with-lief.sh \
                 $BASE $CRAFT_STAGE/bin/$BIN $CRAFT_ARCH_TRIPLET_BUILD_FOR
           done
           ;;
         *)
-          # Only amd64/arm64 can use the LIEF-patcher python script above.
+          # Only amd64/arm64/riscv64 can use the LIEF-patcher python script above.
           # Fallback intentionally to snapcraft's patchelf on other architectures.
           echo "==> Applying Snap-native patchelf"
           craftctl default

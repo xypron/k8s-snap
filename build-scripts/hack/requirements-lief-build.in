@@ -1,0 +1,14 @@
+# Build requirements of the LIEF Python package, see
+# api/python/build-requirements.txt in the LIEF tree, plus cmake and ninja.
+# Compile in the build container (Python 3.10) with:
+#   pip-compile --generate-hashes --allow-unsafe --strip-extras --no-header \
+#     requirements-lief-build.in
+cmake==4.5.1
+ninja==1.13.2
+tomli==2.4.1
+scikit-build-core==1.0.3
+setuptools==83.0.0
+pydantic==2.13.4
+pathspec==1.1.1
+build==1.5.1
+wheel==0.47.0
